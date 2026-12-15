@@ -1,0 +1,43 @@
+name: ci
+on: [push]
+
+jobs:
+  build-y-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+      - name: Pruebas
+        run: pytest pruebas -q
+      - name: Construir imagenes
+        run: docker compose build
+
+  deploy:
+    needs: build-y-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Levantar sistema
+        run: docker compose up -d --build
+      - name: Esperar disponibilidad del gateway
+        run: |
+          for i in $(seq 1 30); do
+            if curl -skf https://localhost:8443/salud > /dev/null; then
+              echo "Gateway operativo"
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose logs
+          exit 1
+      - name: Comprobar contrato por HTTPS
+        run: |
+          pip install requests
+          python verificar_contrato.py --url https://localhost:8443 --clave clave-de-prueba --limite 100
