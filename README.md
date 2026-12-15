@@ -1,28 +1,64 @@
-# ShopFast · Paquete inicial para estudiantes (EFT ITY1102)
+# ShopFast · Sistema de Recomendaciones
 
-Empieza por **`PASO_A_PASO.md`**: ahí está todo, hito por hito.
+Microservicios contenerizados para recomendaciones personalizadas de productos (SVD con 3 factores latentes), productos similares y registro de interacciones en tiempo real, listos para despliegue cloud bajo contrato Amazon SageMaker.
 
-## Qué viene listo y qué haces tú
+- **Informe técnico completo (arc42 + C4 + costos AWS):** [`Informe_XimenaSoliz_FelipeRubio_YassminBazan.md`](./Informe_XimenaSoliz_FelipeRubio_YassminBazan.md)
+- **Integrantes:** Ximena Soliz, Felipe Rubio, Yassmin Bazán
 
-| Carpeta o archivo | Estado |
-|---|---|
-| `datos/`, `entrenamiento/`, `modelo/` | **Listo.** Datos sintéticos y modelo de recomendación (SVD) |
-| `app/modelo.py`, `app/servidor_modelo.py` | **Listo.** No los modifiques: son el contrato con SageMaker |
-| `app/api.py` | **Tuyo (Hito 3).** Casi armada: un ayudante y la etapa 3 resueltos; completas los `TODO` copiando el patrón. **Es lo que más pesa en la nota** |
-| `docker-compose.yml` | **Tuyo (Hito 4).** Completas los `TODO` |
-| `.github/workflows/ci.yml` | **Tuyo (Hito 6).** Completas los `TODO` |
-| `pruebas/test_api.py` | **Tuyo (Hito 5).** Escribes al menos 5 pruebas |
-| `gateway/`, `dashboard/`, `Dockerfile.*` | **Listo.** Los usas desde el compose |
-| `verificar_contrato.py` | **Listo.** Te dice, etapa por etapa, si tu API cumple |
-| `informe_plantilla.md` | **Tuyo (Hito 7).** Plantilla del informe |
+---
 
-## Prueba rápida de que tu PC está bien
+## Arquitectura y resultados clave
 
-```powershell
-python -m venv .venv; .\.venv\Scripts\Activate.ps1; pip install -r requirements.txt
-pytest pruebas/test_modelo.py -q
+```text
+Cliente ──HTTPS :8443──▶ gateway (Nginx TLS) ──▶ api (FastAPI) ──POST /invocations──▶ modelo (SVD)
+                                                      ▲
+Operador ──HTTP :8501──▶ dashboard (Streamlit) ───────┘
 ```
 
-Debe decir `10 passed`.
+| Criterio | Meta de negocio | Resultado obtenido |
+| :--- | :---: | :---: |
+| **Latencia (p95)** | `< 500 ms` | **27 ms** (1/1 réplica) · **25 ms** (2/2 réplicas) |
+| **Calidad del modelo** | Superar baseline (`0,0543`) | **Precisión@10 = 0,0802** · RMSE = `0,913` (3 factores) |
+| **Contrato y pruebas** | 100 % operativo | **24/24** verificaciones HTTPS · **21/21** `pytest` en verde |
+| **Costo cloud (250k req/mes)** | `≤ US$ 200/mes` | **US$ 8 – 18/mes** (AWS Serverless elegido) |
 
-Los datos son **inventados** y las métricas son **optimistas**: no representan a clientes reales.
+---
+
+## Comandos rápidos (Demo en vivo · PowerShell)
+
+### 1. Levantar todo el sistema
+```powershell
+docker compose up -d
+docker compose ps
+```
+
+### 2. Validar contrato completo por HTTPS (24/24) y pruebas unitarias
+```powershell
+.\.venv\Scripts\Activate.ps1
+python verificar_contrato.py --url [https://127.0.0.1:8443](https://127.0.0.1:8443) --clave clave-de-prueba --limite 100
+pytest pruebas -q
+```
+
+### 3. Interfaces en navegador
+- **Dashboard operativo:** http://localhost:8501
+- **Documentación interactiva (Swagger HTTPS):** https://localhost:8443/docs
+- **Salud del sistema (pública):** https://localhost:8443/salud
+
+### 4. Escalamiento horizontal en vivo (2 réplicas API + 2 réplicas Modelo)
+```powershell
+docker compose up -d --scale api=2 --scale modelo=2
+docker compose ps
+```
+*(Para volver a 1 réplica: `docker compose up -d --scale api=1 --scale modelo=1`)*
+
+---
+
+## Endpoints principales de la API
+
+| Método | Ruta | Auth | Descripción |
+| :--- | :--- | :---: | :--- |
+| `GET` | `/salud` | No | Estado del servicio y backend activo (`http` o `local`). |
+| `GET` | `/v1/recomendaciones/{usuario_id}?n=10` | `X-API-Key` | Top *n* productos recomendados (o más vendidos si es usuario nuevo). |
+| `GET` | `/v1/productos/{producto_id}/similares?n=5` | `X-API-Key` | Productos similares por factores latentes (`404` si no existe). |
+| `POST` | `/v1/interacciones` | `X-API-Key` | Registra `vista`, `carrito` o `compra` (`201` / `422`). |
+| `GET` | `/v1/metricas` | `X-API-Key` | Contadores (`ok`, `4xx`, `5xx`), tasa de error y percentiles `p50`/`p95`/`p99`. |
