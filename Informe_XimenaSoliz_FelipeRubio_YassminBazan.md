@@ -4,9 +4,9 @@ Integrantes: Ximena Soliz, Felipe Rubio, Yassmin Bazán   Fecha: 15 de diciembre
 
 ## 1.1 Introducción y objetivos
 - **Problema de ShopFast y meta del proyecto:** ShopFast (50.000 clientes y 5.000 productos) carece de personalización en su tienda, lo que estanca la conversión en 2,3 % y el ticket promedio en US$ 85. La meta es desplegar un motor de recomendaciones en producción que ayude a elevar la conversión hacia 4 % y el ticket hacia US$ 120.
-- **Stakeholders (quién y qué necesita):** Clientes finales (recomendaciones rápidas y pertinentes), Gerencia Comercial (aumento de conversión/ticket sin exceder el presupuesto), y Equipo de TI/Operaciones (servicio estable, observable, seguro y fácil de escalar o actualizar).
+- **Stakeholders:** Clientes finales (recomendaciones rápidas y pertinentes), Gerencia Comercial (aumento de conversión/ticket sin exceder el presupuesto), y Equipo de TI/Operaciones (servicio estable, observable, seguro y fácil de escalar o actualizar).
 - **Restricciones (tiempo de respuesta, disponibilidad, presupuesto):** Latencia de respuesta menor a 500 ms (p95), disponibilidad mínima de 99 % y presupuesto operativo cloud igual o inferior a US$ 200/mes.
-- **¿Por qué tu solución responde al objetivo del negocio?** Expone recomendaciones personalizadas (SVD), productos similares para venta cruzada y respaldo automático de "más vendidos" para usuarios nuevos (*cold start*), logrando p95 de 25–27 ms y un costo proyectado en nube desde ~US$ 8/mes en modalidad Serverless.
+- Expone recomendaciones personalizadas (SVD), productos similares para venta cruzada y respaldo automático de "más vendidos" para usuarios nuevos (*cold start*), logrando p95 de 25–27 ms y un costo proyectado en nube desde ~US$ 8/mes en modalidad Serverless.
 
 ## 1.2 Contexto y alcance 
 
@@ -36,7 +36,7 @@ flowchart LR
 
 ## 1.3 Estrategia de solución
 - **Arquitectura elegida y por qué:** Microservicios contenerizados en Docker Compose desacoplando cuatro capas (`gateway` Nginx con TLS, `api` FastAPI, `modelo` con contrato SageMaker y `dashboard` Streamlit). Esta separación permite escalar API y modelo de forma independiente, cambiar el backend de inferencia solo con variables de entorno y replicar localmente un despliegue cloud real.
-- **Alternativas que descartaste y por qué:**
+- **Alternativas que se descartaron y por qué:**
   1. *Monolito acoplado (API cargando el modelo SVD en el mismo proceso):* descartado porque impide actualizar o escalar el modelo sin reiniciar la API, acopla dependencias de cómputo/ML con lógica de negocio y dificulta migrar el modelo a Amazon SageMaker.
   2. *Clúster Kubernetes (EKS):* descartado por sobrecosto fijo (~US$ 73/mes solo por el plano de control) y complejidad operativa innecesaria para un volumen estimado de 250.000 solicitudes/mes.
 - **Principios de diseño aplicados:**
@@ -73,7 +73,7 @@ flowchart TB
   - **`modelo` (Servidor SVD):** empaqueta el recomendador preentrenado bajo el contrato Amazon SageMaker (`GET /ping` y `POST /invocations`) con límite de 1 CPU y 1 GiB RAM.
   - **`dashboard` (Streamlit):** interfaz visual interna para probar recomendaciones por usuario y monitorear el comportamiento de la API en tiempo real.
 
-- **Diagrama C4 nivel 3 (Componentes internos de `app/api.py` — opcional):**
+- **Diagrama C4 nivel 3 (Componentes internos de `app/api.py`):**
 
 ```mermaid
 flowchart LR
@@ -121,7 +121,7 @@ flowchart LR
 - **Monitoreo:** Endpoint `/v1/metricas` en tiempo real (`solicitudes_ok`, `errores_4xx`, `errores_5xx`, `tasa_error`, `p50`/`p95`/`p99`), logs estructurados en `docker compose logs`, *healthcheck* nativo en `modelo` y visualización en Dashboard Streamlit (`:8501`).
 
 ## 1.7 Decisiones y calidad
-- **Tres decisiones clave y su justificación:**
+- **Tres decisiones clave:**
   1. *Elegir SVD con 3 factores en lugar de 8 o 30:* maximiza la relevancia en el top 10 (`Precisión@10 = 0,0802`), evita el sobreajuste del modelo de 30 factores y mantiene el artefacto liviano (~74 MiB en memoria) para inferencia rápida en CPU.
   2. *Adoptar el contrato SageMaker (`/ping`, `/invocations`) en un contenedor separado:* permite desarrollar y probar 100 % en local con Docker y pasar a AWS SageMaker cambiando solo `MODELO_URL`, sin reescribir una línea de `app/api.py`.
   3. *Centralizar la entrada en Nginx (`gateway`) con TLS y red interna privada:* protege los datos en tránsito, elimina exposición directa de puertos internos y habilita escalado horizontal transparente de `api` y `modelo`.
